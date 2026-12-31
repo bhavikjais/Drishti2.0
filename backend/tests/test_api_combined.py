@@ -69,7 +69,7 @@ def test_system_status_endpoint():
     resp = client.get("/api/system/status")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["device"] in ("cpu", "cuda")
+    assert body["device"] in ("cpu", "mps", "cuda")
     assert body["models_present"]["yunet"] is True
     assert body["models_present"]["sface"] is True
     assert body["models_present"]["yolo"] is True

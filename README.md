@@ -29,9 +29,15 @@ model output is not proof of identity or wrongdoing.
 - Tesseract OCR for the optional ANPR fallback
 - A camera/video source and model assets for the features you enable
 
-The Python dependencies include CPU-only PyTorch by default. GPU installations
-require selecting compatible PyTorch packages and configuring the device in
-`backend/config.py`.
+The Python dependencies include CPU-only PyTorch by default. An NVIDIA GPU
+needs a matching CUDA build of PyTorch. macOS gets the standard PyTorch build,
+which also supports Apple's GPU; Apple Silicon needs macOS 14 or newer.
+
+`BORDERWATCH_DEVICE` chooses where the detector runs: `cpu`, `mps` (Apple GPU)
+or `cuda`. Unset, it uses CUDA when present and otherwise the CPU. A device the
+machine does not have is logged and falls back to the CPU. Face, ReID and plate
+models always run on the CPU. `python scripts/benchmark_device.py` compares the
+CPU and Apple GPU options on your machine.
 
 ## Run locally
 
@@ -52,7 +58,9 @@ python scripts/serve.py
 ```
 
 On macOS or Linux, activate the environment with
-`source .venv/bin/activate`. Open <http://127.0.0.1:8000> in a browser. The
+`source .venv/bin/activate`. On macOS, `brew install python@3.11 node
+tesseract` provides the system tools, and `BORDERWATCH_DEVICE=mps python
+scripts/serve.py` runs the detector on the Apple GPU. Open <http://127.0.0.1:8000> in a browser. The
 first-run flow asks you to create an administrator account; there is no
 default password. Sign-in is always on; `DRISHTI_NO_LOGIN=1` turns it off for
 a single-machine development setup only.

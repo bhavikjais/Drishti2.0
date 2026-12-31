@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from backend.config import MODELS_DIR, YOLO_MODEL_PATH
+from backend.config import DEVICE, MODELS_DIR, YOLO_MODEL_PATH
 
 logger = logging.getLogger("backend.live.warmup")
 
@@ -23,7 +23,7 @@ def _warm() -> None:
         import numpy as np
         from ultralytics import YOLO
 
-        YOLO(str(YOLO_MODEL_PATH))(np.zeros((480, 640, 3), np.uint8), verbose=False)
+        YOLO(str(YOLO_MODEL_PATH))(np.zeros((480, 640, 3), np.uint8), device=DEVICE, verbose=False)
         import onnxruntime as ort
 
         for name in _ONNX:

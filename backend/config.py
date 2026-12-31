@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -59,15 +60,49 @@ if os.name == "nt" and OPENH264_DLL_PATH.is_file():
 LOG_LEVEL = logging.INFO
 
 
-def detect_device() -> str:
-    """Return 'cuda' if a usable GPU is present, else 'cpu'. Never raises."""
+SUPPORTED_DEVICES = ("cpu", "mps", "cuda")
+
+# What a Mac uses when BORDERWATCH_DEVICE is not set. It stays "cpu" (the
+# OpenVINO INT8 detector) until scripts/benchmark_device.py has shown on Apple
+# Silicon that "mps" is faster, finds the same objects and survives two
+# cameras at once; then change it to "mps" here.
+MAC_DEFAULT_DEVICE = "cpu"
+
+
+def _device_available(device: str) -> bool:
+    if device == "cpu":
+        return True
     try:
         import torch
 
-        if torch.cuda.is_available():
-            return "cuda"
+        if device == "cuda":
+            return torch.cuda.is_available()
+        return torch.backends.mps.is_available()
     except Exception:
-        pass
+        return False
+
+
+def detect_device() -> str:
+    """The device the detector runs on: 'cpu', 'mps' or 'cuda'. Never raises.
+
+    BORDERWATCH_DEVICE wins when it names a device this machine has. An
+    unknown or unavailable one is logged and falls back to 'cpu', so a typo
+    cannot stop the server. Otherwise: cuda if present, then the Mac default,
+    then cpu."""
+    requested = os.environ.get("BORDERWATCH_DEVICE", "").strip().lower()
+    if requested:
+        if requested in SUPPORTED_DEVICES and _device_available(requested):
+            return requested
+        logging.getLogger("backend.config").warning(
+            "BORDERWATCH_DEVICE=%s is %s; using cpu", requested,
+            "not available on this machine" if requested in SUPPORTED_DEVICES
+            else f"not one of {', '.join(SUPPORTED_DEVICES)}",
+        )
+        return "cpu"
+    if _device_available("cuda"):
+        return "cuda"
+    if sys.platform == "darwin" and _device_available(MAC_DEFAULT_DEVICE):
+        return MAC_DEFAULT_DEVICE
     return "cpu"
 
 

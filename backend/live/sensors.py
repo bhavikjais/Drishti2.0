@@ -38,7 +38,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from backend.config import DATA_DIR, YOLO_MODEL_PATH
+from backend.config import DATA_DIR, DEVICE, YOLO_MODEL_PATH
 
 logger = logging.getLogger("backend.live.sensors")
 
@@ -153,7 +153,9 @@ class YoloLook:
     cameras use. Loaded on first use and shared, so sensors cost nothing
     until one trips."""
 
-    def __init__(self, model_path: Path = YOLO_MODEL_PATH, confidence: float = 0.35):
+    def __init__(self, model_path: Path = YOLO_MODEL_PATH, confidence: float = 0.35,
+                 device: str = DEVICE):
+        self.device = device
         self.model_path = model_path
         self.confidence = confidence
         self._model = None
@@ -169,7 +171,7 @@ class YoloLook:
             if self._model is None:
                 from ultralytics import YOLO
                 self._model = YOLO(str(self.model_path))
-            results = self._model.predict(image, conf=self.confidence, verbose=False,
+            results = self._model.predict(image, conf=self.confidence, device=self.device, verbose=False,
                                           classes=[PERSON_CLASS, *VEHICLE_CLASSES])
         boxes = results[0].boxes if results else None
         if boxes is None or len(boxes) == 0:

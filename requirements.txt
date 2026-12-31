@@ -1,9 +1,13 @@
 # CPU-only PyTorch build. If a CUDA GPU is available on the target machine,
 # swap this index url / package version for a matching cu12x wheel and set
 # BORDERWATCH_DEVICE=cuda (see backend/config.py for auto-detection).
+# macOS has no "+cpu" builds: its plain wheel covers both the CPU and Apple's
+# GPU ("mps"). Apple Silicon needs macOS 14+ (the onnxruntime pin below).
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.3.1+cpu
-torchvision==0.18.1+cpu
+torch==2.3.1+cpu ; sys_platform != "darwin"
+torchvision==0.18.1+cpu ; sys_platform != "darwin"
+torch==2.3.1 ; sys_platform == "darwin"
+torchvision==0.18.1 ; sys_platform == "darwin"
 
 numpy==1.26.4
 opencv-python==4.10.0.84

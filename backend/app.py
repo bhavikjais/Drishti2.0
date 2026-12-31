@@ -65,8 +65,8 @@ from backend.api.storage import (
 )
 from backend.core.events import severity_for, should_alarm
 from backend.config import (
-    AnprConfig, BehaviorConfig, EVIDENCE_DIR, LowLightConfig, OUTPUTS_DIR, PersonIDConfig,
-    SFACE_MODEL_PATH, UPLOADS_DIR, YUNET_MODEL_PATH, YOLO_MODEL_PATH, ZoneConfig, detect_device, get_config,
+    AnprConfig, BehaviorConfig, DEVICE, EVIDENCE_DIR, LowLightConfig, OUTPUTS_DIR, PersonIDConfig,
+    SFACE_MODEL_PATH, UPLOADS_DIR, YUNET_MODEL_PATH, YOLO_MODEL_PATH, ZoneConfig, get_config,
 )
 from backend.live.camera_manager import camera_manager, seed_demo_cameras
 from backend.core.video import VideoReader, extract_frame
@@ -550,7 +550,7 @@ def system_status():
     ocr = PlateOcr()
     jobs = job_manager.list()
     return SystemStatusOut(
-        device=detect_device(),
+        device=DEVICE,  # what the detectors were built with
         ocr_available=ocr.available, ocr_status=ocr.status.to_dict(),
         models_present={
             "yunet": YUNET_MODEL_PATH.is_file(), "sface": SFACE_MODEL_PATH.is_file(), "yolo": YOLO_MODEL_PATH.exists(),
