@@ -145,7 +145,10 @@ class ZeroDCE:
                 import torch
 
                 model = openvino.convert_model(self._net, example_input=torch.from_numpy(small_rgb01_nchw))
-                compiled = self._ov_core.compile_model(model, "CPU", {"PERFORMANCE_HINT": "LATENCY"})
+                # f32: OpenVINO drops to 16-bit floats on CPUs that support them
+                # (recent Xeons, Apple Silicon), and alpha drifts from PyTorch's.
+                compiled = self._ov_core.compile_model(
+                    model, "CPU", {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_PRECISION_HINT": "f32"})
                 request = self._ov_requests[shape] = compiled.create_infer_request()
             out = request.infer({0: small_rgb01_nchw})[0]
         else:
