@@ -62,11 +62,15 @@ LOG_LEVEL = logging.INFO
 
 SUPPORTED_DEVICES = ("cpu", "mps", "cuda")
 
-# What a Mac uses when BORDERWATCH_DEVICE is not set. It stays "cpu" (the
-# OpenVINO INT8 detector) until scripts/benchmark_device.py has shown on Apple
-# Silicon that "mps" is faster, finds the same objects and survives two
-# cameras at once; then change it to "mps" here.
-MAC_DEFAULT_DEVICE = "cpu"
+# What a Mac uses when BORDERWATCH_DEVICE is not set. Measured with
+# scripts/benchmark_device.py on a MacBook Air (Apple Silicon), 120 frames,
+# median / p95 ms per frame, boxes found against yolo11n.pt on the CPU, and
+# fps per camera with two at once:
+#   yolo11n.pt, mps       14.6 / 36.6   100%   31.2 + 31.2
+#   yolo11n.pt, cpu       23.3 / 26.6   100%   32.7 + 32.6
+#   OpenVINO INT8, cpu    29.5 / 38.2    64%   12.1 + 11.8
+# With two cameras mps and the CPU are level.
+MAC_DEFAULT_DEVICE = "mps"
 
 
 def _device_available(device: str) -> bool:
@@ -123,12 +127,15 @@ YOLO_OPENVINO_MODEL_PATH = MODELS_DIR / "yolo11n_int8_openvino_model"
 
 def pick_yolo_model(device: str = DEVICE) -> Path:
     """The detector to load: DRISHTI_YOLO_MODEL if set, else the OpenVINO
-    INT8 export on a CPU with openvino installed, else yolo11n.pt."""
+    INT8 export on a CPU with openvino installed, else yolo11n.pt.
+
+    Never the INT8 export on a Mac: on Apple Silicon it missed a third of the
+    objects and was slower than yolo11n.pt (see MAC_DEFAULT_DEVICE)."""
     override = os.environ.get("DRISHTI_YOLO_MODEL")
     if override:
         path = Path(override)
         return path if path.is_absolute() else MODELS_DIR / path
-    if device == "cpu" and YOLO_OPENVINO_MODEL_PATH.is_dir():
+    if device == "cpu" and sys.platform != "darwin" and YOLO_OPENVINO_MODEL_PATH.is_dir():
         import importlib.util
 
         if importlib.util.find_spec("openvino") is not None:

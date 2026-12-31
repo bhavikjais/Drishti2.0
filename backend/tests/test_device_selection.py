@@ -70,6 +70,23 @@ def test_gpu_devices_load_the_pytorch_weights(monkeypatch):
     assert config.pick_yolo_model("cuda") == config.YOLO_PT_MODEL_PATH
 
 
+def test_mac_defaults_to_the_apple_gpu(monkeypatch):
+    _hardware(monkeypatch, mps=True, platform="darwin")
+    assert config.detect_device() == "mps"
+
+
+@pytest.mark.parametrize("platform, expected", [
+    ("darwin", config.YOLO_PT_MODEL_PATH),  # INT8 misses objects on Apple Silicon
+    ("win32", config.YOLO_OPENVINO_MODEL_PATH),
+    ("linux", config.YOLO_OPENVINO_MODEL_PATH),
+])
+def test_cpu_detector_per_platform(monkeypatch, platform, expected):
+    pytest.importorskip("openvino")
+    monkeypatch.delenv("DRISHTI_YOLO_MODEL", raising=False)
+    monkeypatch.setattr(sys, "platform", platform)
+    assert config.pick_yolo_model("cpu") == expected
+
+
 class _FakeYolo:
     devices: list = []
 
