@@ -181,7 +181,14 @@ def test_job_cancellation_through_api():
     assert resp.status_code == 200
     job_id = resp.json()["job_id"]
 
-    time.sleep(1.5)  # let it get partway through the 180-frame clip
+    # Let it get partway through the 180-frame clip. Not a fixed sleep: a fast
+    # machine finishes the whole clip in under 1.5 s.
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["progress"] > 0 or job["status"] not in ("pending", "running"):
+            break
+        time.sleep(0.01)
     cancel_resp = client.post(f"/api/jobs/{job_id}/cancel")
     assert cancel_resp.status_code == 200
 
