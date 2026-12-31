@@ -17,7 +17,10 @@ lap==0.5.12
 # 1.6x faster than PyTorch on a CPU. Without it the detector falls back to
 # models/yolo11n.pt. Re-exporting the INT8 model also needs nncf==2.14.1
 # (see scripts/benchmark_detector.py); running it does not.
-openvino==2024.6.0
+openvino==2024.6.0 ; sys_platform != "darwin"
+# The 2024.6.0 and 2025.0.0 macOS arm64 wheels ship truncated libraries that
+# macOS refuses to load.
+openvino==2025.4.1 ; sys_platform == "darwin"
 
 fastapi
 uvicorn[standard]
