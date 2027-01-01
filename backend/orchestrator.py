@@ -39,9 +39,10 @@ from backend.config import (
     YUNET_MODEL_PATH, SFACE_MODEL_PATH, ARCFACE_MODEL_PATH, ZoneConfig,
 )
 from backend.core.lowlight import process_frame as lowlight_process_frame
-from backend.core.output import OutputVideoWriter, draw_target_box
+from backend.core.outline import TrackMotion
+from backend.core.output import OutputVideoWriter, draw_outline, draw_target_box
 from backend.core.target_lock import TargetLock
-from backend.core.tracker import ObjectTracker
+from backend.core.tracker import ObjectTracker, detector_path
 from backend.core.video import VideoReader
 from backend.modules.anpr.aggregator import PlateAggregator
 from backend.modules.anpr.ocr import PlateOcr, normalize_plate, plates_match
@@ -54,15 +55,15 @@ from backend.modules.person_id.detector import FaceDetector
 from backend.modules.person_id.person_reid import PersonReID
 from backend.modules.person_id.pipeline import _bbox_min_side, _prediction_still_looks_like_target
 from backend.modules.person_id.face_search import (
-    _FaceOrientation, _FaceSighting, _VetoStreaks, _face_veto_applies, _locate_face,
+    _FaceOrientation, _FaceSighting, _VetoStreaks, _candidate_body_label, _face_veto_applies, _locate_face,
 )
 from backend.modules.person_id.recognizer import ReferenceSet, best_face_recognizer
 from backend.modules.person_id.target_gallery import TargetGallery
-from backend.modules.zone.geometry import centroid, denormalize_polygon, footpoint
+from backend.modules.zone.geometry import centroid, denormalize_polygon, footpoint, ground_point
 from backend.modules.zone.state import INSIDE, anyone_near_zone
 from backend.orchestrator_overlay import (
     behavior_banner, class_name, draw_alert_boxes, draw_auto_plates,
-    draw_banners, draw_person_overlays, draw_zones, zone_banner,
+    draw_banners, draw_person_overlays, draw_zones, person_outlines, zone_banner,
 )
 from backend.orchestrator_report import (
     anpr_target_summary, behavior_summary, detected_plates, drain_lock_events,
@@ -133,6 +134,9 @@ class CombinedPipeline:
     def __init__(self, request: OrchestratorRequest):
         self.req = request
         self.tracker_config = request.tracker_config or TrackerConfig()
+        self.outline = request.overlay == "outline"
+        if self.outline:
+            self.tracker_config = replace(self.tracker_config, outlines=True)
 
         self.person_id_cfg = request.person_id_config or PersonIDConfig()
         self.anpr_cfg = request.anpr_config or AnprConfig()
@@ -172,7 +176,14 @@ class CombinedPipeline:
         if req.zones or req.enable_behavior:
             ids.add(self.tracker_config.person_class_id)
             ids.update(self.tracker_config.vehicle_class_ids)
+        if self._people_for_outlines_only():
+            ids.add(self.tracker_config.person_class_id)
         return tuple(sorted(ids)) if ids else None
+
+    def _people_for_outlines_only(self) -> bool:
+        """Outline mode with nothing else on that tracks people."""
+        req = self.req
+        return self.outline and not (req.enable_person_id or req.zones or req.enable_behavior)
 
     def run(
         self,
@@ -205,7 +216,7 @@ class CombinedPipeline:
         """
         req = self.req
         modules_run = enabled_modules(req)
-        if not modules_run:
+        if not modules_run and not self.outline:
             raise OrchestratorError("at least one module must be enabled")
 
         class_ids = self._needed_class_ids()
@@ -275,6 +286,12 @@ class CombinedPipeline:
             behavior_monitor = BehaviorMonitor(self.behavior_cfg.in_metres())
             vehicle_behavior_monitor = BehaviorMonitor(self.behavior_cfg.in_metres(vehicles=True))
 
+        # --- outline mode ---
+        # Separate motion for the two trackers: their ids are unrelated.
+        shared_motion, person_motion = TrackMotion(), TrackMotion()
+        outline_only_people = self._people_for_outlines_only()
+        last_target_shape = None
+
         # --- evidence / annotation bookkeeping ---
         evidence_dir = req.evidence_dir
         if evidence_dir is not None:
@@ -320,7 +337,7 @@ class CombinedPipeline:
                 # different trackers; this is the exact same PersonBotSortTracker
                 # class the standalone, already-tested PersonIDPipeline uses).
                 person_tracker = PersonBotSortTracker(
-                    model_path=str(self.tracker_config.model_path),
+                    model_path=detector_path(self.tracker_config, (self.tracker_config.person_class_id,)),
                     reid=self.person_reid,
                     detection_stride=self.tracker_config.person_detection_stride or self.tracker_config.detection_stride,
                     confidence=self.tracker_config.confidence,
@@ -373,14 +390,20 @@ class CombinedPipeline:
                         tracks_by_id = {t.track_id: t for t in tracks}
                         for tid, t in tracks_by_id.items():
                             track_class[tid] = t.class_id
+                            if self.outline and not t.propagated:
+                                shared_motion.observe(tid, t.bbox, frame.timestamp_sec)
 
                     person_target_bbox = None
+                    target_outline_bbox, target_velocity = None, (0.0, 0.0)
                     anpr_target_tid = None
 
                     # ---------------- person_id (dedicated BoT-SORT+OSNet tracker) ----------------
                     if req.enable_person_id:
                         person_tracks = person_tracker.update(frame.image, urgent=urgent_person) if detect else []
                         person_tracks_by_id = {t.track_id: t for t in person_tracks}
+                        if self.outline and detect and person_tracker.detected:
+                            for t in person_tracks:
+                                person_motion.observe(t.track_id, t.bbox, frame.timestamp_sec)
 
                         # face recognition: identity CONFIRMATION (periodic, not continuous)
                         if frame.index % self.person_id_cfg.face_sample_stride == 0:
@@ -495,6 +518,12 @@ class CombinedPipeline:
                         visible_tid = person_lock.step_visibility(set(person_tracks_by_id.keys()), frame.index, frame.timestamp_sec)
                         if visible_tid is not None:
                             person_target_bbox = person_tracks_by_id[visible_tid].bbox
+                            if self.outline:
+                                # This tracker repeats its last box between
+                                # detections; the outline keeps moving.
+                                target_outline_bbox = person_motion.box_at(visible_tid, frame.timestamp_sec)
+                                target_velocity = person_motion.velocity(visible_tid)
+                                last_target_shape = person_tracks_by_id[visible_tid].shape
                         elif (
                             person_lock.confirmed
                             and person_lock.target_track_id is not None
@@ -598,10 +627,11 @@ class CombinedPipeline:
                     # ---------------- zone(s) ----------------
                     zone_inside_any: dict[int, str] = {}
                     if req.zones:
-                        footpoints = {tid: footpoint(t.bbox) for tid, t in tracks_by_id.items()}
+                        ground_points = {tid: ground_point(t) for tid, t in tracks_by_id.items()}
+                        heading_points = {tid: footpoint(t.bbox) for tid, t in tracks_by_id.items()}
                         for zone, monitor, polygon_px in zip(req.zones, zone_monitors, zone_polygons_px):
                             n_before = len(monitor.events)
-                            monitor.update(footpoints, frame.index, frame.timestamp_sec, polygon_px)
+                            monitor.update(ground_points, frame.index, frame.timestamp_sec, polygon_px, heading_points)
                             new_events = monitor.events[n_before:]
                             for ev in new_events:
                                 d = {"event_id": next_event_id(), "type": ev.type, "track_id": ev.track_id, "frame_index": ev.frame_index, "timestamp_sec": ev.timestamp_sec, "zone": zone.zone_id, "data": ev.data}
@@ -654,7 +684,7 @@ class CombinedPipeline:
                         urgent_person = person_locked and self.tracker_config.adaptive_person_stride
                         urgent_shared = person_locked or _following(anpr_lock) or (
                             bool(req.zones) and anyone_near_zone(
-                                {tid: footpoint(t.bbox) for tid, t in tracks_by_id.items()},
+                                {tid: ground_point(t) for tid, t in tracks_by_id.items()},
                                 zone_monitors, zone_polygons_px, near_zone_px,
                             )
                         )
@@ -665,7 +695,9 @@ class CombinedPipeline:
                     # running only person ID has just the person tracker.
                     if req.observe_tracks is not None:
                         if tracker is not None:
-                            seen = [(t.track_id, t.class_id, t.bbox) for t in tracks_by_id.values()]
+                            seen = [(t.track_id, t.class_id, t.bbox) for t in tracks_by_id.values()
+                                    # Choosing how people are drawn must not start new alarms.
+                                    if not (outline_only_people and t.class_id == self.tracker_config.person_class_id)]
                         elif req.enable_person_id:
                             seen = [(t.track_id, self.tracker_config.person_class_id, t.bbox)
                                     for t in person_tracks_by_id.values()]
@@ -680,14 +712,50 @@ class CombinedPipeline:
                     draw_zones(frame.image, zone_polygons_px, req.zones, zone_monitors, tracks_by_id)
 
                     drawn: set[int] = set()
-                    if person_target_bbox is not None:
+                    if self.outline:
+                        person_class = self.tracker_config.person_class_id
+                        if tracker is not None and person_class in class_ids:
+                            people, motion, own_target = tracks_by_id, shared_motion, target_tid_shared
+                            drawn.update(tid for tid, t in tracks_by_id.items() if t.class_id == person_class)
+                        else:
+                            # Boxes held between detections are moved on, as the target's is.
+                            people = {
+                                tid: replace(t, bbox=person_motion.box_at(tid, frame.timestamp_sec) or t.bbox)
+                                for tid, t in (person_tracks_by_id if req.enable_person_id else {}).items()
+                            }
+                            motion, own_target = person_motion, person_lock.target_track_id if person_target_bbox is not None else None
+                        candidates = {}
+                        if req.enable_person_id and not person_lock.confirmed:
+                            for tid, count in person_lock.candidates().items():
+                                if tid not in person_tracks_by_id:
+                                    continue
+                                known = tid if people is not tracks_by_id else _find_shared_track_for_bbox(
+                                    person_tracks_by_id[tid].bbox, tracks_by_id, person_class)
+                                if known is not None:
+                                    candidates[known] = _candidate_body_label(count, self.person_id_cfg.confirmation_observations)
+                        outlines = person_outlines(
+                            people, self.tracker_config.vehicle_class_ids, track_class if people is tracks_by_id else {},
+                            zone_inside_any if people is tracks_by_id else {},
+                            behavior_alert_until if people is tracks_by_id else {},
+                            frame.index, frame.timestamp_sec, motion,
+                            None if person_target_bbox is None else (target_outline_bbox or person_target_bbox, last_target_shape),
+                            own_target, candidates, target_velocity,
+                        )
+                        if req.outline_sink is not None:
+                            req.outline_sink(outlines)
+                        else:
+                            for outline in outlines:
+                                draw_outline(frame.image, outline)
+                        shared_motion.prune(frame.timestamp_sec)
+                        person_motion.prune(frame.timestamp_sec)
+                    elif person_target_bbox is not None:
                         # Drawn from the dedicated person_id tracker's own bbox (real
                         # detection or Kalman-predicted) -- NOT from tracks_by_id, which
                         # is a different tracker with a different id space entirely.
                         draw_target_box(frame.image, person_target_bbox, label="TARGET")
                         if target_tid_shared is not None:
                             drawn.add(target_tid_shared)  # don't also draw a zone/behavior box on the same physical person
-                    elif anpr_target_tid is not None and anpr_target_tid in tracks_by_id:
+                    if person_target_bbox is None and anpr_target_tid is not None and anpr_target_tid in tracks_by_id:
                         agg = aggregator.aggregate(anpr_target_tid) if aggregator else None
                         label = ["TARGET VEHICLE", agg.text if agg else normalized_target, f"{round(agg.mean_confidence) if agg else 0}%"]
                         draw_target_box(frame.image, tracks_by_id[anpr_target_tid].bbox, label=label)
@@ -695,7 +763,7 @@ class CombinedPipeline:
 
                     if req.enable_person_id:
                         draw_person_overlays(frame, person_lock, person_tracks_by_id, face_sightings, veto_streaks,
-                                             self.person_id_cfg)
+                                             self.person_id_cfg, candidate_boxes=not self.outline)
 
                     vehicle_ids = self.tracker_config.vehicle_class_ids
                     if req.enable_anpr and not req.target_plate:

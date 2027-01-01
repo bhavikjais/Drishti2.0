@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { OverlayMode } from "./types";
 
 export type CameraState = "connecting" | "online" | "reconnecting" | "offline" | "stopped";
 export type EventSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -9,6 +10,7 @@ export interface LiveCamera {
   source_kind: "rtsp" | "file" | "webcam" | "phone";
   loop: boolean;
   rotate?: number;
+  overlay?: OverlayMode;
   target_fps: number;
   max_width: number;
   location: string | null;
@@ -104,6 +106,7 @@ export const liveApi = {
   setQuality: (id: string, mode: "accuracy" | "balanced" | "speed") =>
     api.post<LiveCamera>(`/api/live/cameras/${id}/quality`, { mode }),
   rotate: (id: string, degrees: number) => api.post<LiveCamera>(`/api/live/cameras/${id}/rotate`, { degrees }),
+  setOverlay: (id: string, mode: OverlayMode) => api.post<LiveCamera>(`/api/live/cameras/${id}/overlay`, { mode }),
   configureAnalysis: (id: string, config: AnalysisConfig) =>
     api.put<LiveCamera>(`/api/live/cameras/${id}/analysis`, config),
   createZone: (id: string, zone: { label: string; shape: "rectangle" | "polygon"; points: number[][] }) =>

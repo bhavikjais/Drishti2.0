@@ -16,6 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from backend.core.outline import Outline
 from backend.core.video import VideoInfo
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ ORANGE = (0, 140, 255)
 MAGENTA = (200, 0, 200)
 WHITE = (255, 255, 255)
 GREY = (150, 150, 150)
+SKY = (255, 170, 60)  # people who are not the target, in outline mode
 
 
 def format_timestamp(seconds: float) -> str:
@@ -136,9 +138,11 @@ def draw_target_box(
     x1, y1, x2, y2 = (int(v) for v in bbox)
     cv2.rectangle(image, (x1, y1), (x2, y2), color, thickness)
     lines = [label] if isinstance(label, str) else [l for l in label if l]
-    if not lines:
-        return
+    if lines:
+        _draw_label(image, x1, y1, lines, color)
 
+
+def _draw_label(image: np.ndarray, x1: int, y1: int, lines: list[str], color: tuple[int, int, int]) -> None:
     font, scale, weight = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
     sizes = [cv2.getTextSize(line, font, scale, weight)[0] for line in lines]
     line_h = max(h for _, h in sizes) + 10
@@ -148,6 +152,48 @@ def draw_target_box(
     for i, line in enumerate(lines):
         baseline_y = top + line_h * (i + 1) - 6
         cv2.putText(image, line, (x1 + 3, baseline_y), font, scale, WHITE, weight, cv2.LINE_AA)
+
+
+TARGET_LINE, OTHER_LINE = 4, 2
+TARGET_FILL = 0.2
+_SHIFT = 3  # draw at an eighth of a pixel, so a slow outline glides
+
+
+def draw_outline(image: np.ndarray, outline: Outline, at_sec: float | None = None) -> None:
+    """Draw one person in place: the target as a thick glowing line with a
+    light see-through fill, anyone else as a thinner line. With no shape, a
+    box. at_sec moves it to where the person should be at that time."""
+    bbox = outline.bbox_at(at_sec)
+    x1, y1, x2, y2 = (int(v) for v in bbox)
+    thickness = TARGET_LINE if outline.target else OTHER_LINE
+    if outline.shape is None:
+        cv2.rectangle(image, (x1, y1), (x2, y2), outline.color, thickness)
+    else:
+        contours = [np.round(c * (1 << _SHIFT)).astype(np.int32) for c in outline.shape.points(bbox)]
+        if outline.target:
+            _draw_glow(image, outline.shape.points(bbox), outline.color, glow=int(min(18, max(8, (x2 - x1) * 0.12))))
+        cv2.polylines(image, contours, True, outline.color, thickness, cv2.LINE_AA, _SHIFT)
+    if outline.label:
+        _draw_label(image, max(0, x1), y1, [outline.label], outline.color)
+
+
+def _draw_glow(image: np.ndarray, contours: list[np.ndarray], color: tuple[int, int, int], glow: int) -> None:
+    """Blend the fill and a soft halo into the part of the image they touch."""
+    height, width = image.shape[:2]
+    points = np.concatenate(contours)
+    left, top = (max(0, int(v)) for v in points.min(axis=0) - 2 * glow)
+    right, bottom = (int(v) + 1 for v in points.max(axis=0) + 2 * glow)
+    region = image[top:min(height, bottom), left:min(width, right)]
+    if right <= 0 or bottom <= 0 or region.size == 0:
+        return
+    local = [np.round((c - (left, top)) * (1 << _SHIFT)).astype(np.int32) for c in contours]
+    halo = np.zeros(region.shape[:2], np.uint8)
+    cv2.polylines(halo, local, True, 255, glow, cv2.LINE_AA, _SHIFT)
+    halo = cv2.GaussianBlur(halo, (2 * glow + 1, 2 * glow + 1), 0)
+    fill = np.zeros_like(halo)
+    cv2.fillPoly(fill, local, int(255 * TARGET_FILL), cv2.LINE_AA, _SHIFT)
+    alpha = cv2.max(cv2.convertScaleAbs(halo, alpha=0.75), fill).astype(np.float32) / 255
+    region[:] = cv2.blendLinear(np.full_like(region, color), region, alpha, 1 - alpha)
 
 
 def draw_thin_box(

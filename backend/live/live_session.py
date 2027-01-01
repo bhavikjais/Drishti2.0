@@ -22,6 +22,8 @@ from backend.core.video import (
     LiveStreamReader, OFFLINE, ONLINE, PUSH_SCHEME, PushStreamReader, RECONNECTING, STOPPED, VideoOpenError,
 )
 from backend.core.motion import MotionGate
+from backend.core.outline import Outline
+from backend.core.output import draw_outline
 from backend.live.crowd import PERSON_CLASS, GroupWatch
 from backend.live.evidence import EvidenceRecorder
 from backend.live.frame_feed import LiveFrameFeed
@@ -96,6 +98,10 @@ class LiveSession:
         # (mask, pixels) overlay to lay over fresh camera frames.
         self._analysis_clean = None
         self._overlay = None
+        # Outline mode: people to draw afresh on each camera frame, and the
+        # ones the analysis is about to finish with.
+        self._outlines: list[Outline] = []
+        self._next_outlines: list[Outline] = []
         self._show_analysed = False
         self._last_display_at = 0.0
         self._last_evidence_at = 0.0
@@ -214,7 +220,7 @@ class LiveSession:
         self._disabled_reason = None
         while not self._stopping:
             run_started = time.monotonic()
-            analysing = self.analysis.any_enabled and self._disabled_reason is None
+            analysing = self._analysing_wanted and self._disabled_reason is None
             crashed = False
             try:
                 if analysing:
@@ -372,6 +378,8 @@ class LiveSession:
             enable_lowlight=spec.lowlight,
             enable_dehaze=spec.fog,
             observe_tracks=self._observe_tracks,
+            overlay=self.camera.overlay,
+            outline_sink=self._set_outlines,
             motion_gate=self.motion_gate,
             ground_calibration=load_calibration(self.camera.camera_id) if spec.behavior else None,
         )
@@ -380,6 +388,7 @@ class LiveSession:
         # polygons, so the stream is opened up front rather than lazily.
         self.reader.connect()
         self._overlay, self._show_analysed = None, False
+        self._outlines = self._next_outlines = []
         pipeline.run(
             # The feed reads the camera at full speed for the display; the
             # pipeline takes the newest frame whenever it is free. Tamper
@@ -426,8 +435,17 @@ class LiveSession:
         self._check_tamper(image)
         self._analysis_clean = image.copy()
 
+    @property
+    def _analysing_wanted(self) -> bool:
+        """Outline mode needs people found even with no module on."""
+        return self.analysis.any_enabled or self.camera.overlay == "outline"
+
+    def _set_outlines(self, outlines: list[Outline]) -> None:
+        self._next_outlines = outlines
+
     def _on_analysed_frame(self, image, new_events: list[dict]) -> None:
         self._analysed_times.append(time.monotonic())
+        self._outlines = self._next_outlines
         clean = self._analysis_clean
         if clean is not None and clean.shape == image.shape:
             # Whatever the pipeline drew - boxes, labels, zones, banners - is
@@ -440,6 +458,8 @@ class LiveSession:
         else:
             self._overlay, self._show_analysed = None, True
         if self._show_analysed:
+            for outline in self._outlines:
+                draw_outline(image, outline)
             self._publish(image)
         for event in new_events:
             self.emit_event(event)
@@ -454,8 +474,14 @@ class LiveSession:
         if now - self._last_display_at < 1.0 / self.DISPLAY_MAX_FPS:
             return
         self._last_display_at = now
-        overlay = self._overlay
+        overlay, outlines = self._overlay, self._outlines
         image = frame.image
+        if outlines:
+            # Drawn here rather than copied from the analysed frame: a
+            # see-through fill copied over would bring the old picture with it.
+            image = image.copy()
+            for outline in outlines:
+                draw_outline(image, outline, at_sec=frame.timestamp_sec)
         if overlay is not None and overlay[0].shape == image.shape[:2]:
             image = image.copy()
             image[overlay[0]] = overlay[1][overlay[0]]
@@ -662,7 +688,7 @@ class LiveSession:
         state = status["state"]
         if not self.is_running and state not in (OFFLINE, STOPPED):
             state = STOPPED
-        elif self.is_running and state == STOPPED:
+        elif self.is_running and state == STOPPED and not self._stopping:
             # The session is alive and swapping in a fresh reader after an
             # outage. "Stopped" would suggest an operator halted it, when in
             # fact recovery is in progress.
@@ -692,7 +718,7 @@ class LiveSession:
             "analysis_error": self._analysis_error,
             # measured_fps is the video (camera) rate; this is how many of
             # those frames the analysis gets through.
-            "analysis_fps": self.analysis_fps if self.analysis.any_enabled else None,
+            "analysis_fps": self.analysis_fps if self._analysing_wanted else None,
             "event_count": len(self._recent_events),
             # Share of frames the detector skipped because nothing moved.
             "ai_idle_share": round(self.motion_gate.idle_share, 2) if self.motion_gate else None,

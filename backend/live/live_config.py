@@ -161,6 +161,8 @@ class Camera:
     # Clockwise degrees applied to every frame (0/90/180/270), for a phone
     # webcam that sends its picture sideways.
     rotate: int = 0
+    # How people are drawn: "box" or "outline".
+    overlay: str = "box"
     # Account that added it; None for demo cameras (see backend.api.ownership).
     owner: str | None = None
 
@@ -176,6 +178,7 @@ class Camera:
             "target_fps": self.target_fps,
             "max_width": self.max_width,
             "rotate": self.rotate,
+            "overlay": self.overlay,
             "location": self.location,
         }
 

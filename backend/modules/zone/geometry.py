@@ -105,6 +105,13 @@ def footpoint(bbox: tuple[float, float, float, float]) -> tuple[float, float]:
     return ((x1 + x2) / 2.0, y2)
 
 
+def ground_point(track) -> tuple[float, float]:
+    """Where a track touches the ground: the lowest point of the person's
+    shape in outline mode, else the bottom-centre of the box."""
+    shape = getattr(track, "shape", None)
+    return footpoint(track.bbox) if shape is None else shape.lowest_point(track.bbox)
+
+
 def centroid(bbox: tuple[float, float, float, float]) -> tuple[float, float]:
     x1, y1, x2, y2 = bbox
     return ((x1 + x2) / 2.0, (y1 + y2) / 2.0)

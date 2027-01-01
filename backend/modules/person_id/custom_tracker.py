@@ -23,6 +23,7 @@ from ultralytics import YOLO
 from ultralytics.trackers.bot_sort import BOTSORT
 from ultralytics.utils import IterableSimpleNamespace
 
+from backend.core.outline import PersonShape, shape_from_mask
 from backend.modules.person_id.person_reid import PersonReID
 
 
@@ -32,6 +33,7 @@ class PersonTrack:
     bbox: tuple[int, int, int, int]  # x1, y1, x2, y2
     confidence: float
     predicted: bool = False  # True if this position came from Kalman prediction (occluded), not a real detection
+    shape: PersonShape | None = None  # outline mode only
 
 
 class _EmptyBoxes:
@@ -75,6 +77,7 @@ class PersonBotSortTracker:
         self.device = device
         self.detection_stride = max(1, detection_stride)
         self._frame_index = 0
+        self.detected = False  # whether the last update() really looked, or repeated its last answer
         self.detection_count = 0  # frames where real YOLO detection actually ran (for benchmarking)
         # Last result, re-reported on frames where detection is skipped.
         self._last_tracks: list[PersonTrack] = []
@@ -163,6 +166,7 @@ class PersonBotSortTracker:
                 self._set_step_frames(1 if urgent else self.detection_stride)
             self._last_detect_index = self._frame_index
         self._frame_index += 1
+        self.detected = do_detect
         if not do_detect:
             return self._last_tracks
 
@@ -176,7 +180,13 @@ class PersonBotSortTracker:
         tracks = []
         for row in raw:
             x1, y1, x2, y2, track_id, score = row[0], row[1], row[2], row[3], int(row[4]), float(row[5])
-            tracks.append(PersonTrack(track_id=track_id, bbox=(int(x1), int(y1), int(x2), int(y2)), confidence=score))
+            bbox = (int(x1), int(y1), int(x2), int(y2))
+            shape = None
+            if getattr(result, "masks", None) is not None:
+                # The last column is which detection this track was matched to.
+                found = int(row[-1])
+                shape = shape_from_mask(result.masks.data[found].cpu().numpy(), bbox, frame.shape[1], frame.shape[0])
+            tracks.append(PersonTrack(track_id=track_id, bbox=bbox, confidence=score, shape=shape))
         self._last_tracks = tracks
         return tracks
 

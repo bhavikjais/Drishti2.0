@@ -19,12 +19,16 @@ explicitly sets a larger stride.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 import numpy as np
 from ultralytics import YOLO
 
-from backend.config import TrackerConfig
+from backend.config import YOLO_SEG_MODEL_PATH, TrackerConfig
+from backend.core.outline import PersonShape, shapes_from_result
+
+logger = logging.getLogger("backend.core.tracker")
 
 
 @dataclass
@@ -34,11 +38,24 @@ class Track:
     class_id: int
     confidence: float
     propagated: bool = False  # True if this frame's box was extrapolated, not detected
+    # Outline mode, people only. Relative to the box, so it follows an
+    # extrapolated one.
+    shape: PersonShape | None = None
 
     @property
     def center(self) -> tuple[float, float]:
         x1, y1, x2, y2 = self.bbox
         return ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+
+
+def detector_path(config: TrackerConfig, class_ids: tuple[int, ...] | None) -> str:
+    """yolo11n-seg when outlines of people are wanted, else the usual
+    detector. Without the model file, outline mode draws boxes."""
+    if config.outlines and (class_ids is None or config.person_class_id in class_ids):
+        if YOLO_SEG_MODEL_PATH.is_file():
+            return str(YOLO_SEG_MODEL_PATH)
+        logger.warning("%s is missing, drawing boxes: run scripts/download_seg_model.py", YOLO_SEG_MODEL_PATH.name)
+    return str(config.model_path)
 
 
 class ObjectTracker:
@@ -52,7 +69,7 @@ class ObjectTracker:
     def __init__(self, config: TrackerConfig, class_ids: tuple[int, ...] | None = None):
         self.config = config
         self.class_ids = list(class_ids) if class_ids is not None else None
-        self._model = YOLO(str(config.model_path))
+        self._model = YOLO(detector_path(config, class_ids))
         self._frame_index = 0
         self._last_detect_index: int | None = None
         self.detection_count = 0  # frames where the model actually ran
@@ -112,15 +129,12 @@ class ObjectTracker:
         confs = boxes.conf.cpu().tolist()
         clss = boxes.cls.int().cpu().tolist()
 
-        for tid, box, conf, cls in zip(ids, xyxy, confs, clss):
-            x1, y1, x2, y2 = box
+        bboxes = [tuple(int(v) for v in box) for box in xyxy]
+        shapes = (shapes_from_result(results[0], bboxes, clss, self.config.person_class_id)
+                  if self.config.outlines else [None] * len(bboxes))
+        for tid, bbox, conf, cls, shape in zip(ids, bboxes, confs, clss, shapes):
             tracks.append(
-                Track(
-                    track_id=int(tid),
-                    bbox=(int(x1), int(y1), int(x2), int(y2)),
-                    class_id=int(cls),
-                    confidence=float(conf),
-                )
+                Track(track_id=int(tid), bbox=bbox, class_id=int(cls), confidence=float(conf), shape=shape)
             )
         return tracks
 
@@ -178,7 +192,7 @@ class ObjectTracker:
                 continue
             new_track = Track(
                 track_id=tid, bbox=(int(nx1), int(ny1), int(nx2), int(ny2)),
-                class_id=t.class_id, confidence=t.confidence, propagated=True,
+                class_id=t.class_id, confidence=t.confidence, propagated=True, shape=t.shape,
             )
             propagated.append(new_track)
             self._last_tracks[tid] = new_track  # so the NEXT propagated frame extrapolates further, not from the same stale point

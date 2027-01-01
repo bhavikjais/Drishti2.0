@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { startCombinedJob } from "../api/jobs";
-import type { CombinedJobRequest, VideoUpload, Zone } from "../api/types";
+import type { CombinedJobRequest, OverlayMode, VideoUpload, Zone } from "../api/types";
 import { ModuleCard } from "../components/analysis/ModuleCard";
 import { ReferencePhotoUpload } from "../components/analysis/ReferencePhotoUpload";
 import { StepIndicator } from "../components/analysis/StepIndicator";
 import { UploadZone, VideoSummary } from "../components/analysis/UploadZone";
 import { ZoneDrawer } from "../components/analysis/ZoneDrawer";
 import { PageBody, PageHeader } from "../components/layout/AppLayout";
+import { OverlaySwitch } from "../components/common/OverlaySwitch";
 import { Panel, SectionTitle } from "../components/common/Panel";
 
 interface ModuleFlags {
@@ -43,6 +44,7 @@ export function Analysis() {
   const [targetPlate, setTargetPlate] = useState("");
   const [zones, setZones] = useState<Zone[]>([]);
 
+  const [overlay, setOverlay] = useState<OverlayMode>("box");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -88,7 +90,7 @@ export function Analysis() {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const req: CombinedJobRequest = { video_id: video.video_id };
+      const req: CombinedJobRequest = { video_id: video.video_id, overlay };
       if (modules.person_id && referenceSetId) req.person_id = { reference_set_id: referenceSetId };
       if (modules.anpr) req.anpr = { target_plate: targetPlate.trim() || null };
       if (modules.zone) req.zone_ids = zones.map((z) => z.zone_id);
@@ -235,6 +237,9 @@ export function Analysis() {
                 Zones: <span className="font-mono text-text-primary">{zones.map((z) => z.label).join(", ")}</span>
               </div>
             )}
+            <div className="mb-3 flex items-center gap-3 text-[12.5px] text-text-secondary">
+              Draw people as <OverlaySwitch value={overlay} onChange={setOverlay} disabled={submitting} />
+            </div>
             <div className="mb-4 text-[12.5px] text-text-secondary">
               Processing mode: <span className="font-mono text-text-primary">Full video · CPU</span>
             </div>

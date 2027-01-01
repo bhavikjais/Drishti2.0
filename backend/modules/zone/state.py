@@ -86,12 +86,17 @@ class ZoneMonitor:
         frame_index: int,
         timestamp_sec: float,
         polygon: list[tuple[float, float]],
+        heading_points: dict[int, tuple[float, float]] | None = None,
     ) -> None:
         """Advance one frame. active_points maps track_id -> the point
         (footpoint/centroid, in the SAME coordinate space as polygon) to test
         for every track currently detected this frame. Tracks known from a
         previous frame but absent from active_points are treated as a
         detection gap, not an instant exit.
+
+        heading_points, if given, are used to measure direction and speed for
+        approach warnings. The lowest foot changes side with every step, so it
+        is right for "are they in" and wrong for "where are they going".
         """
         seen = set(active_points.keys())
 
@@ -119,7 +124,8 @@ class ZoneMonitor:
                     st.pending_inside = 0
                     if st.state == UNKNOWN:
                         st.state = OUTSIDE  # safe immediate default, no event
-                    self._check_approach(tid, st, point, frame_index, timestamp_sec, polygon)
+                    self._check_approach(tid, st, point, frame_index, timestamp_sec, polygon,
+                                         (heading_points or active_points).get(tid, point))
             else:
                 if inside:
                     st.pending_outside = 0
@@ -139,7 +145,8 @@ class ZoneMonitor:
 
     def _check_approach(self, tid: int, st: _TrackState, point: tuple[float, float],
                         frame_index: int, ts: float,
-                        polygon: list[tuple[float, float]]) -> None:
+                        polygon: list[tuple[float, float]],
+                        heading_point: tuple[float, float]) -> None:
         """Warn when this track's recent heading points into the zone.
 
         Only ever raised for a track that is currently outside: once it is in,
@@ -158,7 +165,7 @@ class ZoneMonitor:
         absence_gap = self.approach_velocity_window_sec * 2.0
         if st.history and ts - st.history[-1][0] > absence_gap:
             st.history.clear()
-        st.history.append((ts, point))
+        st.history.append((ts, heading_point))
         while len(st.history) > 2 and ts - st.history[0][0] > self.approach_velocity_window_sec:
             st.history.pop(0)
 

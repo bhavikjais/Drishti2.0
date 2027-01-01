@@ -7,8 +7,9 @@ draw_person_overlays drops as it goes.
 """
 from __future__ import annotations
 
+from backend.core.outline import Outline, TrackMotion
 from backend.core.output import (
-    CYAN, MAGENTA, ORANGE, RED, YELLOW, draw_banner, draw_polygon, draw_target_box,
+    CYAN, MAGENTA, ORANGE, RED, SKY, YELLOW, draw_banner, draw_polygon, draw_target_box,
     draw_thin_box, format_timestamp,
 )
 from backend.core.target_lock import TargetLock
@@ -60,14 +61,16 @@ def behavior_banner(ev, cname: str) -> tuple[list[str], tuple[int, int, int]]:
 
 
 def draw_person_overlays(frame, lock: TargetLock, tracks_by_id: dict, face_sightings: dict,
-                         veto_streaks: _VetoStreaks, cfg) -> None:
+                         veto_streaks: _VetoStreaks, cfg, candidate_boxes: bool = True) -> None:
     """What person ID is doing before - and besides - the red TARGET box:
     a yellow CANDIDATE n/N body box on every track gathering face matches
     while nothing is confirmed, and a thin box on each recently found
     face (green MATCH for the target, yellow CANDIDATE, faint grey for
     anyone else). Without these an operator saw nothing at all until
-    confirmation and reasonably concluded detection was broken."""
-    if not lock.confirmed:
+    confirmation and reasonably concluded detection was broken.
+
+    candidate_boxes=False in outline mode, where candidates are outlined."""
+    if candidate_boxes and not lock.confirmed:
         for tid, count in lock.candidates().items():
             track = tracks_by_id.get(tid)
             if track is not None:
@@ -156,3 +159,33 @@ def _plate_box_style(agg) -> tuple[list[str], int]:
     if agg.confirmed:
         return [agg.text, f"{round(agg.mean_confidence)}%"], 3
     return [f"{agg.text} ?"], 1
+
+
+def person_outlines(people: dict, vehicle_ids, track_class: dict, zone_inside: dict, behavior_until: dict,
+                    frame_index: int, timestamp_sec: float, motion: TrackMotion, target, target_tid: int | None,
+                    candidates: dict[int, str], target_velocity: tuple[float, float] = (0.0, 0.0)) -> list[Outline]:
+    """Everyone to draw in outline mode, the target last so it is on top.
+
+    `target` is (bbox, shape) or None, and target_tid the same person's id
+    among `people`, who must not be drawn twice. The colours of the box view
+    keep their meaning: orange in a zone, magenta behaving oddly, yellow
+    gathering face matches."""
+    outlines = []
+    for tid, track in people.items():
+        if tid == target_tid or track_class.get(tid, 0) in vehicle_ids:
+            continue
+        if tid in zone_inside:
+            color = ORANGE
+        elif behavior_until.get(tid, 0) > frame_index:
+            color = MAGENTA
+        else:
+            color = YELLOW if tid in candidates else SKY
+        outlines.append(Outline(
+            bbox=track.bbox, label=candidates.get(tid, f"PERSON #{tid}"), color=color, shape=track.shape,
+            timestamp_sec=timestamp_sec, velocity=motion.velocity(tid),
+        ))
+    if target is not None:
+        bbox, shape = target
+        outlines.append(Outline(bbox=bbox, label="TARGET", color=RED, shape=shape, target=True,
+                                timestamp_sec=timestamp_sec, velocity=target_velocity))
+    return outlines

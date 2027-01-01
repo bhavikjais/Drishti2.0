@@ -123,6 +123,15 @@ DEVICE = detect_device()
 # (OpenVINO here is CPU-only) or a machine without openvino installed.
 YOLO_PT_MODEL_PATH = MODELS_DIR / "yolo11n.pt"
 YOLO_OPENVINO_MODEL_PATH = MODELS_DIR / "yolo11n_int8_openvino_model"
+# Outline mode only (not in git): scripts/download_seg_model.py
+YOLO_SEG_MODEL_PATH = MODELS_DIR / "yolo11n-seg.pt"
+
+
+OUTLINE_MODEL_MISSING = "Outline mode needs the yolo11n-seg model. Run: python scripts/download_seg_model.py"
+
+
+def outlines_available() -> bool:
+    return YOLO_SEG_MODEL_PATH.is_file()
 
 
 def pick_yolo_model(device: str = DEVICE) -> Path:
@@ -204,6 +213,9 @@ class TrackerConfig:
     # confirmation_observations is reached on any one. The shared tracker
     # (vehicles, zones) keeps its cheaper stride.
     person_detection_stride: int | None = None
+    # Outline mode: detect people with yolo11n-seg, so each Track also carries
+    # the person's shape. Off, the detector and its results are unchanged.
+    outlines: bool = False
 
 
 @dataclass

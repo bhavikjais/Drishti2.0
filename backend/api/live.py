@@ -29,7 +29,7 @@ from backend.live.source_policy import validate_camera_source
 
 from backend.api.storage import NotFoundError, find_reference_photos, load_zone, new_id, save_zone
 from backend.api import device_auth
-from backend.config import EVIDENCE_DIR
+from backend.config import EVIDENCE_DIR, OUTLINE_MODEL_MISSING, outlines_available
 from backend.core.calibration import (
     CalibrationError, GroundCalibration, delete_calibration, load_calibration, save_calibration,
 )
@@ -142,6 +142,10 @@ class CameraCreateRequest(BaseModel):
 _rotate_lock = threading.Lock()
 
 
+class OverlayRequest(BaseModel):
+    mode: Literal["outline", "box"]
+
+
 class RotateRequest(BaseModel):
     degrees: Literal[0, 90, 180, 270]
 
@@ -229,6 +233,19 @@ def set_camera_quality(camera_id: str, req: QualityRequest) -> dict:
     session = _require(camera_id)
     session.camera.max_width, session.camera.target_fps = QUALITY_PRESETS[req.mode]
     session.configure_analysis(session.analysis)
+    return session.status_dict()
+
+
+@router.post("/cameras/{camera_id}/overlay")
+def set_camera_overlay(camera_id: str, req: OverlayRequest) -> dict:
+    """Draw people on this camera as outlines or as boxes. Restarts capture
+    in the background, because the two use different detectors."""
+    session = _require(camera_id)
+    if req.mode == "outline" and not outlines_available():
+        raise HTTPException(409, OUTLINE_MODEL_MISSING)
+    if session.camera.overlay != req.mode:
+        session.camera.overlay = req.mode
+        session.configure_analysis(session.analysis)
     return session.status_dict()
 
 

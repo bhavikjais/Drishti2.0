@@ -67,6 +67,7 @@ from backend.core.events import severity_for, should_alarm
 from backend.config import (
     AnprConfig, BehaviorConfig, DEVICE, EVIDENCE_DIR, LowLightConfig, OUTPUTS_DIR, PersonIDConfig,
     SFACE_MODEL_PATH, UPLOADS_DIR, YUNET_MODEL_PATH, YOLO_MODEL_PATH, ZoneConfig, get_config,
+    OUTLINE_MODEL_MISSING, outlines_available,
 )
 from backend.live.camera_manager import camera_manager, seed_demo_cameras
 from backend.core.video import VideoReader, extract_frame
@@ -383,7 +384,9 @@ def start_combined_job(req: CombinedJobRequest):
     if not (req.person_id or req.anpr or req.zone_ids or req.behavior or req.lowlight or req.fog):
         raise HTTPException(400, "at least one module must be enabled")
 
-    orch_req = OrchestratorRequest()
+    if req.overlay == "outline" and not outlines_available():
+        raise HTTPException(409, OUTLINE_MODEL_MISSING)
+    orch_req = OrchestratorRequest(overlay=req.overlay)
 
     if req.person_id is not None:
         orch_req.enable_person_id = True

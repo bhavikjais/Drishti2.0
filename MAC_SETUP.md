@@ -131,7 +131,21 @@ To add them: Live Monitor, +, Webcam, and pick each by its picture.
 - If the camera is blocked: System Settings > Privacy & Security > Camera, turn
   on Terminal, quit Terminal with Cmd+Q, and open it again.
 
-## 9. Check
+## 9. Outlines instead of boxes
+
+Choose Outline or Box above the picture in Live Monitor, or on the last step of
+New Analysis. Box is the default. The target gets a glowing red outline, other
+people a thinner blue one (orange in a zone, magenta for odd behaviour, yellow
+while faces are being matched). Vehicles keep their boxes.
+
+Outline needs `models/yolo11n-seg.pt` (section 5) and is slower. To measure both
+on this Mac, in about a minute:
+
+```bash
+python scripts/benchmark_outlines.py
+```
+
+## 10. Check
 
 ```bash
 python scripts/benchmark_device.py

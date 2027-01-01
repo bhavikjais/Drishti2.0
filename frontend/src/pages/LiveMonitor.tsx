@@ -3,6 +3,7 @@ import {
   AlertTriangle, BellRing, Plus, Radio, RefreshCw, RotateCw, Settings2, Siren, Square, VolumeX, Wifi,
   WifiOff, X,
 } from "lucide-react";
+import { OverlaySwitch } from "../components/common/OverlaySwitch";
 import { Panel } from "../components/common/Panel";
 import { StatusBadge } from "../components/common/StatusBadge";
 import { AddCameraForm } from "../components/live/AddCameraForm";
@@ -12,6 +13,7 @@ import { EvidencePanel } from "../components/live/EvidencePanel";
 import { TalkDownControls } from "../components/live/TalkDownControls";
 import { eventMeta } from "../lib/eventMeta";
 import { liveApi, streamUrl, type LiveCamera, type LiveEvent } from "../api/live";
+import type { OverlayMode } from "../api/types";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 import { playAlarmSound, playSiren, vibrateAlert } from "../lib/siren";
 
@@ -209,6 +211,16 @@ export function LiveMonitor() {
     }
   };
 
+  const setOverlay = async (camera: LiveCamera, mode: OverlayMode) => {
+    try {
+      await liveApi.setOverlay(camera.camera_id, mode);
+      await refresh();
+      setStreamNonce(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change how people are drawn");
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -349,7 +361,7 @@ export function LiveMonitor() {
           meta={selected?.location ?? undefined}
           actions={
             selected && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   onClick={toggleSetup}
                   className={`flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-[12px] ${
@@ -360,6 +372,7 @@ export function LiveMonitor() {
                 >
                   {setupOpen ? <X size={12} /> : <Settings2 size={12} />} Configure
                 </button>
+                <OverlaySwitch value={selected.overlay ?? "box"} onChange={(mode) => void setOverlay(selected, mode)} />
                 {(selected.source_kind === "webcam" || selected.source_kind === "rtsp") && (
                   <button
                     onClick={async () => {

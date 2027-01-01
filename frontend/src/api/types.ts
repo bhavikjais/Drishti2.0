@@ -181,6 +181,9 @@ export interface LowlightModuleRequest {
   config?: Record<string, number | string | boolean> | null;
 }
 
+/** How people are drawn: their traced shape, or a box. */
+export type OverlayMode = "outline" | "box";
+
 export interface CombinedJobRequest {
   video_id: string;
   person_id?: PersonIdModuleRequest | null;
@@ -189,6 +192,7 @@ export interface CombinedJobRequest {
   behavior?: BehaviorModuleRequest | null;
   lowlight?: LowlightModuleRequest | null;
   fog?: Record<string, never> | null;
+  overlay?: OverlayMode;
 }
 
 export interface PlateSearchRequest {

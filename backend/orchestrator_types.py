@@ -48,6 +48,13 @@ class OrchestratorRequest:
     tracker_config: TrackerConfig | None = None
     evidence_dir: Path | None = None
 
+    # "box", or "outline": trace each person's shape (needs yolo11n-seg).
+    # Outline on its own also tracks people, just to draw them.
+    overlay: str = "box"
+    # Live only: given the outlines instead of having them drawn on the
+    # frame, so they can be drawn again on newer camera frames.
+    outline_sink: Callable[[list], None] | None = None
+
     # Live only: called each frame with the clean image and what is in view,
     # as (track_id, coco_class_id, bbox) tuples. Group counting and search
     # crops read it; nothing in the analysis depends on it.
