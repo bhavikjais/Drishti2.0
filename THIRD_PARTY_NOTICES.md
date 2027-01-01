@@ -11,6 +11,8 @@ Items marked *verify* need legal review before they are relied on.
 | File | Model | Upstream | Licence |
 |---|---|---|---|
 | `yolo11n.pt`, `yolov8n.pt`, `yolo11n_int8_openvino_model/` | Ultralytics YOLO11n / YOLOv8n person and vehicle detector | ultralytics/ultralytics | **AGPL-3.0**. Distributing or offering a networked service built on it requires releasing the complete corresponding source under AGPL-3.0, or buying an Ultralytics Enterprise licence. Alternatives with permissive licences: RT-DETR (Apache-2.0), YOLOX (Apache-2.0). |
+| `yolo11n-seg.pt` (optional, downloaded) | Ultralytics YOLO11n segmentation | ultralytics/ultralytics | **AGPL-3.0**, as above |
+| `cosmos-reason2-2b/` (optional, downloaded) | NVIDIA Cosmos-Reason2-2B, a fine-tune of Qwen3-VL-2B-Instruct | nvidia/Cosmos-Reason2-2B | NVIDIA Open Model License; *verify* its terms before use. Access needs a Hugging Face login |
 | `face_detection_yunet_2023mar.onnx` | YuNet face detector | opencv/opencv_zoo | MIT |
 | `face_recognition_sface_2021dec.onnx` | SFace face recogniser | opencv/opencv_zoo | Apache-2.0 |
 | `arcface_w600k_r50.onnx` (optional, downloaded) | InsightFace ArcFace R50 | deepinsight/insightface | *verify*: InsightFace's pretrained models are released for non-commercial research use |

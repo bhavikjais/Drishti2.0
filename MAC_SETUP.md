@@ -1,0 +1,122 @@
+# Drishti on an Apple Silicon Mac
+
+Needs macOS 14 or newer. Run everything from the repository folder.
+
+| Part | Needed? | Download |
+|---|---|---|
+| Python packages (backend) | yes | several hundred MB |
+| Frontend packages | to build the dashboard | about 150 MB on disk |
+| ArcFace face model | optional, better face matching | about 280 MB, keeps 174 MB |
+| CLIP search model | optional, appearance search | about 600 MB |
+| YOLO11n-seg | optional, not used by the app yet | 6 MB |
+| Cosmos-Reason2-2B | optional, not used by the app yet | 4.9 GB |
+
+## 1. Check the Mac
+
+```bash
+sysctl -n machdep.cpu.brand_string
+echo "$(($(sysctl -n hw.memsize) / 1073741824)) GB memory"
+sw_vers -productVersion
+df -h ~
+```
+
+Keep at least 15 GB free for everything, or 8 GB without Cosmos.
+
+## 2. Tools
+
+Install [Homebrew](https://brew.sh), then:
+
+```bash
+brew install python@3.11 node ffmpeg tesseract
+```
+
+Drishti itself does not call `ffmpeg`. `tesseract` is only the fallback
+number-plate reader.
+
+## 3. Backend
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip uninstall -y opencv-python-headless
+python -m pip install --force-reinstall --no-deps opencv-python==4.10.0.84
+```
+
+`requirements.txt` picks the macOS builds of PyTorch and OpenVINO by itself.
+
+## 4. Frontend
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+## 5. Models
+
+```bash
+python scripts/download_face_model.py
+python scripts/download_search_model.py
+python scripts/download_seg_model.py --check
+```
+
+The other weights are already in `models/`. Git ignores every downloaded one.
+
+## 6. NVIDIA Cosmos-Reason2-2B
+
+Read the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license)
+first. Then sign in to Hugging Face, open
+<https://huggingface.co/nvidia/Cosmos-Reason2-2B> and accept the terms there.
+
+It has its own environment, because it needs newer packages than Drishti.
+These commands use NVIDIA's own weights, not a third-party conversion:
+
+```bash
+python3.11 -m venv .venv-cosmos
+.venv-cosmos/bin/python -m pip install mlx-vlm==0.8.6
+.venv-cosmos/bin/hf auth login
+.venv-cosmos/bin/hf download nvidia/Cosmos-Reason2-2B --revision 9ce19a195e423419c349abfc86fd07178b230561 --local-dir models/cosmos-reason2-2b
+```
+
+Describe one image:
+
+```bash
+.venv-cosmos/bin/mlx_vlm.generate --model models/cosmos-reason2-2b --image PATH_TO_IMAGE --prompt "Describe this image." --max-tokens 200
+```
+
+On an 8 GB Mac, stop Drishti first. If memory still runs out, make a smaller
+4-bit copy (about 1.5 GB) and pass its folder as `--model`:
+
+```bash
+.venv-cosmos/bin/mlx_vlm.convert --hf-path models/cosmos-reason2-2b --mlx-path models/cosmos-reason2-2b-4bit -q --q-bits 4
+```
+
+The 8B model is a 17.5 GB download; only consider it with 24 GB of memory.
+
+## 7. Run
+
+```bash
+python scripts/make_dev_cert.py
+python scripts/serve.py
+```
+
+Open <http://localhost:8000> and create the administrator account. The
+detector uses the Apple GPU. For the CPU instead:
+
+```bash
+BORDERWATCH_DEVICE=cpu python scripts/serve.py
+```
+
+To stop, close the dashboard tab, then press Ctrl+C once.
+
+## 8. Check
+
+```bash
+python scripts/benchmark_device.py
+python -m pytest backend/tests -q
+```
+
+## What has been tried on a Mac
+
+On a MacBook Air: the backend, both device modes, the benchmark and the tests.
+Sections 5 and 6 have not been confirmed on a Mac yet.
