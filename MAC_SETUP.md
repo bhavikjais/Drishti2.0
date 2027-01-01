@@ -118,5 +118,17 @@ python -m pytest backend/tests -q
 
 ## What has been tried on a Mac
 
-On a MacBook Air: the backend, both device modes, the benchmark and the tests.
-Sections 5 and 6 have not been confirmed on a Mac yet.
+Everything above, on a MacBook Air (M5, 16 GB, macOS 27.2.1), 1 January 2027:
+
+- Tests: 673 passed, 11 skipped, 0 failed.
+- Detector, median per frame: 14.6 ms on mps, 23.3 ms on the CPU.
+- YOLO11n-seg: 18 masks in one frame; about 37 ms on mps, 55 ms on the CPU.
+- Cosmos described a street scene and read its main sign correctly, but also
+  named two stations that are not in the picture. Never treat its text as
+  evidence without checking the image.
+
+Not tried: the 4-bit Cosmos copy, and long runs on mps.
+
+If the Cosmos download says "requires approval", accept the terms on the model
+page with the account shown by `.venv-cosmos/bin/hf auth whoami`. If sign-in
+says "Invalid user token", create a new token of type Read.
