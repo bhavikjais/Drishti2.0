@@ -124,11 +124,24 @@ export const liveApi = {
   onvifProfiles: (login: OnvifLogin) => api.post<OnvifProfile[]>("/api/live/onvif/profiles", login),
   onvifAdd: (req: OnvifLogin & { profile_token: string; name: string; location: string | null }) =>
     api.post<LiveCamera>("/api/live/onvif/add", req),
-  webcamScan: () => api.get<{ webcams: Webcam[] }>("/api/live/webcams"),
+  webcamScan: () => api.get<WebcamScan>("/api/live/webcams"),
 };
+
+export interface WebcamScan {
+  webcams: Webcam[];
+  /** Mac only: whether macOS lets Drishti use cameras, and how to turn it on. */
+  permission?: "granted" | "denied" | "restricted" | "not_asked";
+  permission_steps?: string[];
+  /** Mac only: cameras that are not USB webcams, which are never opened. */
+  ignored?: string[];
+}
 
 export interface Webcam {
   index: number;
+  /** Mac only: the camera source to save, which stays valid when index numbers move. */
+  source?: string;
+  name?: string;
+  error?: string | null;
   width: number;
   height: number;
   /** data: URL of one frame, so the operator can see which camera this is. */

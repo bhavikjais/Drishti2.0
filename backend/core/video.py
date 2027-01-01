@@ -28,6 +28,8 @@ from typing import Iterator
 import cv2
 import numpy as np
 
+from backend.core import mac_webcam
+
 
 @dataclass(frozen=True)
 class VideoInfo:
@@ -324,7 +326,15 @@ class LiveStreamReader:
             ("rtsp://", "rtsps://", "http://", "https://")
         )
         # A bare number ("0", "1") is a USB webcam plugged into this machine.
-        self.is_webcam = self.source.strip().isdigit()
+        # On a Mac it is "webcam://<id>", because the numbers move there.
+        self.is_webcam = self.source.strip().isdigit() or mac_webcam.is_webcam_source(self.source)
+        self._mac_webcam = self.is_webcam and (
+            mac_webcam.is_mac() or not self.source.strip().isdigit())
+        if self._mac_webcam:
+            # Waiting 15s to notice a replugged webcam is a long blind spot,
+            # and looking for it costs next to nothing.
+            self.MAX_RECONNECT_DELAY = 3.0
+        self._open_error: str | None = None
         self.loop = loop
         # Pace file playback by default (a file has no natural rate); never
         # pace a network source or a webcam, which run at their own rate.
@@ -377,7 +387,7 @@ class LiveStreamReader:
             time.sleep(min(attempt_delay, max(0.0, deadline - time.monotonic())))
             attempt_delay = min(self.MAX_RECONNECT_DELAY, attempt_delay * 2)
         self.status.state = OFFLINE
-        self.status.error = f"could not open source: {self.source}"
+        self.status.error = self._open_error or f"could not open source: {self.source}"
         raise VideoOpenError(f"could not open live source within {timeout_sec}s: {self.source}")
 
     # --- connection handling -------------------------------------------------
@@ -393,7 +403,10 @@ class LiveStreamReader:
             # operator hasn't already expressed a preference.
             os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
 
-        if self.is_webcam:
+        if self._mac_webcam:
+            cap = mac_webcam.MacWebcam(self.source)
+            self._open_error = cap.error
+        elif self.is_webcam:
             # DirectShow opens Windows webcams in about a second; the default
             # backend can take ten. Some virtual cameras (DroidCam's phone
             # webcam among them) register only with Media Foundation, so fall
@@ -514,7 +527,7 @@ class LiveStreamReader:
                 self.status.state = CONNECTING if index == 0 else RECONNECTING
                 if not self._open():
                     self.status.state = OFFLINE
-                    self.status.error = f"could not open source: {self.source}"
+                    self.status.error = self._open_error or f"could not open source: {self.source}"
                     # Sleep in slices so stop() stays responsive during a long
                     # backoff rather than waiting out the full delay.
                     waited = 0.0

@@ -13,6 +13,7 @@ Allowed:
     loopback stay allowed: that is where real cameras and phone-webcam apps
     are.
   * a bare webcam index, "0" to "9"
+  * webcam://<id>, a USB webcam on a Mac (never handed to FFmpeg)
   * a recording inside uploads/, used as a stand-in camera for rehearsals
 
 The host check resolves names and refuses the numeric shorthands
@@ -28,6 +29,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from backend.config import UPLOADS_DIR
+from backend.core.mac_webcam import is_webcam_source
 
 NETWORK_SCHEMES = frozenset({"rtsp", "rtsps", "http", "https"})
 _METADATA_HOSTNAMES = frozenset({"metadata", "metadata.google.internal", "instance-data"})
@@ -69,6 +71,8 @@ def validate_camera_source(source: str) -> str:
     """Return source unchanged if it is allowed, else raise ValueError."""
     value = (source or "").strip()
     if value.isdigit() and len(value) == 1:
+        return source
+    if is_webcam_source(value):
         return source
     if "://" in value:
         parts = urlsplit(value)

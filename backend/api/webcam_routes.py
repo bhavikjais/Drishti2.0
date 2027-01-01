@@ -6,17 +6,22 @@ OpenCV has no call that lists cameras, so the scan tries the first few device
 indexes and keeps the ones that deliver a frame. A snapshot comes back with
 each, because an index means nothing to an operator - the picture is how they
 tell the laptop's own camera from the USB one pointing at the gate.
+
+On a Mac the cameras do have names, and the built-in and iPhone cameras are
+never opened: see backend.core.mac_webcam.
 """
 from __future__ import annotations
 
 import base64
+import subprocess
 import threading
 import time
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.api.auth import ADMIN, OPERATOR, User, require_role
 from backend.api.ownership import current_owner
+from backend.core import mac_webcam
 from backend.core.video import open_webcam
 from backend.live.camera_manager import camera_manager
 
@@ -42,6 +47,18 @@ def _grab(cap) -> "np.ndarray | None":
             if img.mean() > 8:
                 break
     return frame
+
+
+def _mac_snapshot(cap) -> "tuple[int, int, str] | None":
+    import cv2
+
+    frame = _grab(cap)
+    if frame is None:
+        return None
+    h, w = frame.shape[:2]
+    thumb = cv2.resize(frame, (THUMB_WIDTH, max(1, int(h * THUMB_WIDTH / w))), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", thumb, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+    return (w, h, "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()) if ok else None
 
 
 def _probe(index: int, found: dict[int, dict]) -> None:
@@ -88,6 +105,13 @@ def scan(_: User = CAN_ADD) -> dict:
         source = session.camera.source.strip()
         if source.isdigit():
             in_use[int(source)] = session.camera.name
+
+    if mac_webcam.is_mac():
+        by_source = {s.camera.source.strip(): s.camera.name for s in sessions}
+        try:
+            return mac_webcam.scan(by_source, _mac_snapshot)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            raise HTTPException(status_code=503, detail=f"Could not look for webcams: {exc}")
 
     # One device at a time: probing them in parallel made DirectShow fail on
     # webcams that work, which is how two USB webcams went missing.

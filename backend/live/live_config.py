@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.config import AnprConfig, BehaviorConfig, PersonIDConfig, TrackerConfig
+from backend.core.mac_webcam import WEBCAM_SCHEME
 from backend.core.video import DEFAULT_MAX_ANALYSIS_WIDTH, PUSH_SCHEME
 
 
@@ -140,7 +141,7 @@ def _source_kind(source: str) -> str:
         return "rtsp"
     if lowered.startswith(("http://", "https://")):
         return "http"
-    if lowered.strip().isdigit():
+    if lowered.strip().isdigit() or lowered.startswith(WEBCAM_SCHEME):
         return "webcam"
     return "file"
 

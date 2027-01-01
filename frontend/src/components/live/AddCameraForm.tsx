@@ -113,9 +113,9 @@ export function AddCameraForm({ onAdded }: { onAdded: (camera?: LiveCamera) => v
       {preset === "webcam" ? (
         <WebcamScanPanel
           selected={source}
-          onPick={(index) => {
-            setSource(String(index));
-            if (!name.trim()) setName(`WEBCAM-${index}`);
+          onPick={(picked, label) => {
+            setSource(picked);
+            if (!name.trim()) setName(label);
           }}
         />
       ) : (

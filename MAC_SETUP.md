@@ -109,7 +109,29 @@ BORDERWATCH_DEVICE=cpu python scripts/serve.py
 
 To stop, close the dashboard tab, then press Ctrl+C once.
 
-## 8. Check
+## 8. Two USB webcams
+
+Stop Drishti, connect both webcams, then:
+
+```bash
+python scripts/check_webcams.py --list
+python scripts/check_webcams.py
+```
+
+The second command runs both for five minutes, prints the real fps, and then
+asks you to unplug one and plug it back in.
+
+To add them: Live Monitor, +, Webcam, and pick each by its picture.
+
+- Only USB webcams are used. The built-in camera, an iPhone and virtual cameras
+  are listed as "Not used" and never opened.
+- A webcam is remembered by its id, not its number. The id belongs to the USB
+  port, so plug it back into the same port; after moving it, remove the camera
+  in Drishti and add it again.
+- If the camera is blocked: System Settings > Privacy & Security > Camera, turn
+  on Terminal, quit Terminal with Cmd+Q, and open it again.
+
+## 9. Check
 
 ```bash
 python scripts/benchmark_device.py
