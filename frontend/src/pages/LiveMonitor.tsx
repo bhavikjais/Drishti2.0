@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, BellRing, Plus, Radio, RefreshCw, RotateCw, Settings2, Siren, Square, VolumeX, Wifi,
+  AlertTriangle, BellRing, MessageCircleQuestion, Plus, Radio, RefreshCw, RotateCw, Settings2, Siren, Square, VolumeX, Wifi,
   WifiOff, X,
 } from "lucide-react";
 import { OverlaySwitch } from "../components/common/OverlaySwitch";
@@ -9,6 +9,9 @@ import { StatusBadge } from "../components/common/StatusBadge";
 import { AddCameraForm } from "../components/live/AddCameraForm";
 import { CameraHealthPanel } from "../components/live/CameraHealthPanel";
 import { CameraSetupPanel } from "../components/live/CameraSetupPanel";
+import { AskSceneDialog, type SceneSubject } from "../components/live/AskSceneDialog";
+import { SceneAiControls } from "../components/live/SceneAiControls";
+import { useSceneStatus } from "../hooks/useSceneStatus";
 import { EvidencePanel } from "../components/live/EvidencePanel";
 import { TalkDownControls } from "../components/live/TalkDownControls";
 import { eventMeta } from "../lib/eventMeta";
@@ -96,7 +99,12 @@ function VerdictButtons({ event }: { event: LiveEvent }) {
   );
 }
 
-const EventRow = memo(function EventRow({ event }: { event: LiveEvent }) {
+const EventRow = memo(function EventRow({ event, description, onAsk }: {
+  event: LiveEvent;
+  /** What the scene model said about this alert's picture, once it has. */
+  description?: LiveEvent;
+  onAsk?: (event: LiveEvent) => void;
+}) {
   const meta = eventMeta(event.type);
   const Icon = meta.icon;
   const time = new Date(event.wall_time * 1000).toLocaleTimeString([], { hour12: false });
@@ -120,6 +128,20 @@ const EventRow = memo(function EventRow({ event }: { event: LiveEvent }) {
         {/* The reason is the point: an operator has to be able to verify or
             dismiss an alert without reverse-engineering a score. */}
         <div className="mt-0.5 text-[11.5px] leading-snug text-text-secondary">{event.reason}</div>
+        {description && (
+          <div className="mt-1 border-l-2 border-accent-blue/50 pl-2 text-[11.5px] leading-snug text-text-secondary">
+            {String(description.data?.text)}
+            <div className="text-[10px] text-accent-amber">{String(description.data?.label)}</div>
+          </div>
+        )}
+        {onAsk && event.evidence_bundle && (
+          <button
+            onClick={() => onAsk(event)}
+            className="mt-1 flex items-center gap-1 text-[11px] text-accent-blue hover:underline"
+          >
+            <MessageCircleQuestion size={11} /> Ask about this scene
+          </button>
+        )}
         <VerdictButtons event={event} />
       </div>
       <div className="shrink-0 text-right">
@@ -166,6 +188,18 @@ export function LiveMonitor() {
   );
 
   const alarms = useMemo(() => events.filter((e) => e.alarm), [events]);
+
+  const { status: scene, setStatus: setScene } = useSceneStatus();
+  const [asking, setAsking] = useState<SceneSubject | null>(null);
+  const descriptions = useMemo(
+    () => new Map(events.filter((e) => e.type === "AGENT_SCENE_DESCRIPTION").map((e) => [e.data?.about_event_id, e])),
+    [events],
+  );
+  const askAboutAlert = useCallback((event: LiveEvent) => setAsking({
+    cameraId: event.camera_id, bundleId: event.evidence_bundle,
+    title: `${eventMeta(event.type).label}, ${event.camera_name}`,
+  }), []);
+  const onAsk = scene?.enabled ? askAboutAlert : undefined;
 
   // Sound the siren here as well as on the dedicated siren page. The page was
   // built to run on a separate device on the table, like a real border post,
@@ -470,6 +504,14 @@ export function LiveMonitor() {
                   </div>
                 ))}
               </div>
+              {scene && (
+                <SceneAiControls
+                  status={scene}
+                  onStatus={setScene}
+                  canAsk={selected.running}
+                  onAsk={() => setAsking({ cameraId: selected.camera_id, title: selected.name })}
+                />
+              )}
               <TalkDownControls camera={selected} />
               {selected.analysis_error && (
                 <div className="rounded border border-accent-red/35 bg-accent-red/10 px-3 py-2 text-[12px] text-accent-red">
@@ -498,7 +540,12 @@ export function LiveMonitor() {
                 </div>
               ) : (
                 alarms.slice(0, 20).map((event, i) => (
-                  <EventRow key={event.event_id ?? `${i}-${event.wall_time}`} event={event} />
+                  <EventRow
+                    key={event.event_id ?? `${i}-${event.wall_time}`}
+                    event={event}
+                    description={descriptions.get(event.event_id)}
+                    onAsk={onAsk}
+                  />
                 ))
               )}
             </div>
@@ -506,7 +553,12 @@ export function LiveMonitor() {
 
           <Panel title="Evidence" tight>
             <div className="max-h-[38vh] overflow-y-auto px-1 py-1">
-              <EvidencePanel />
+              <EvidencePanel
+                onAsk={scene?.enabled ? (b) => setAsking({
+                  cameraId: b.camera_id, bundleId: b.bundle_id,
+                  title: `${eventMeta(b.event_type ?? "").label}, ${b.camera_name ?? b.camera_id}`,
+                }) : undefined}
+              />
             </div>
           </Panel>
 
@@ -533,6 +585,7 @@ export function LiveMonitor() {
           </Panel>
         </div>
       </div>
+      {asking && <AskSceneDialog subject={asking} onClose={() => setAsking(null)} />}
     </div>
   );
 }

@@ -145,7 +145,35 @@ on this Mac, in about a minute:
 python scripts/benchmark_outlines.py
 ```
 
-## 10. Check
+## 10. Scene AI: Cosmos inside Drishti
+
+Needs section 6. It is off until you tick "describe alerts and answer
+questions" under the picture in Live Monitor; Drishti remembers the choice.
+While it is on it holds about 5 GB of memory. Unticking it gives that back.
+
+- Every alarm that saved a snapshot gets a one or two sentence description.
+- "Ask about this scene" is under the camera picture, on each alarm, and on
+  each saved evidence snapshot.
+- Every answer is marked "NVIDIA Cosmos Reason 2, AI description, verify" and
+  is kept in the event log. It can be wrong: check the picture.
+- It never touches alarms. It is told about an alarm after the siren decision,
+  and its records are always plain information.
+
+To keep the cameras fast it works one request at a time and only a fifth of
+the time, so answers are slow on purpose. Set `DRISHTI_SCENE_SHARE=0.5` before
+starting Drishti for quicker answers, or `DRISHTI_SCENE_DEVICE=cpu` to leave
+the GPU to the cameras. If the model fails, Drishti restarts it by itself; the
+reason is in `data/scene_ai.log`.
+
+Stop Drishti, then check the answers on 10 pictures and the live speed with it
+off and on:
+
+```bash
+python scripts/check_scene_ai.py answers
+python scripts/check_scene_ai.py fps
+```
+
+## 11. Check
 
 ```bash
 python scripts/benchmark_device.py
@@ -156,14 +184,14 @@ python -m pytest backend/tests -q
 
 Everything above, on a MacBook Air (M5, 16 GB, macOS 27.2.1), 1 January 2027:
 
-- Tests: 673 passed, 11 skipped, 0 failed.
+- Tests: 727 passed, 11 skipped, 0 failed (before Scene AI was added).
 - Detector, median per frame: 14.6 ms on mps, 23.3 ms on the CPU.
 - YOLO11n-seg: 18 masks in one frame; about 37 ms on mps, 55 ms on the CPU.
 - Cosmos described a street scene and read its main sign correctly, but also
   named two stations that are not in the picture. Never treat its text as
   evidence without checking the image.
 
-Not tried: the 4-bit Cosmos copy, and long runs on mps.
+Not tried: Scene AI (section 10), the 4-bit Cosmos copy, and long runs on mps.
 
 If the Cosmos download says "requires approval", accept the terms on the model
 page with the account shown by `.venv-cosmos/bin/hf auth whoami`. If sign-in

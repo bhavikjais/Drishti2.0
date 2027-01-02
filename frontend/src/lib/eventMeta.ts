@@ -62,6 +62,8 @@ const REGISTRY: Record<string, EventMeta> = {
   AGENT_ANSWER: { label: "AI Copilot Answer", severity: "blue", icon: Sparkles },
   AGENT_PROPOSAL: { label: "AI Proposal", severity: "blue", icon: Sparkles },
   AGENT_APPROVED: { label: "AI Proposal Approved", severity: "green", icon: Sparkles },
+  AGENT_SCENE_DESCRIPTION: { label: "AI Scene Description", severity: "blue", icon: Sparkles },
+  AGENT_SCENE_ANSWER: { label: "AI Scene Answer", severity: "blue", icon: Sparkles },
   AGENT_REJECTED: { label: "AI Proposal Rejected", severity: "neutral", icon: Sparkles },
 };
 

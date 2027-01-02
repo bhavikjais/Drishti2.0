@@ -609,6 +609,28 @@ class AgentConfig:
 
 
 @dataclass
+class SceneConfig:
+    """NVIDIA Cosmos Reason 2, run locally to describe alerts and answer
+    questions about a picture (live/scene_ai.py). Switched on in Live Monitor."""
+    model: Path = field(default_factory=lambda: Path(
+        os.environ.get("DRISHTI_SCENE_MODEL") or MODELS_DIR / "cosmos-reason2-2b"))
+    python: Path = field(default_factory=lambda: Path(
+        os.environ.get("DRISHTI_SCENE_PYTHON") or REPO_ROOT / ".venv-cosmos" / "bin" / "python"))
+    # "cpu" is slower to answer but leaves the GPU to the cameras.
+    device: str = field(default_factory=lambda: "cpu" if os.environ.get("DRISHTI_SCENE_DEVICE") == "cpu" else "gpu")
+    max_questions: int = 3
+    max_descriptions: int = 5
+    # Part of the time the model may work; it is paused for the rest. At full
+    # speed it halved the analysis rate, so alarms would have come later.
+    share: float = field(default_factory=lambda: float(os.environ.get("DRISHTI_SCENE_SHARE") or 0.2))
+    timeout_sec: float = 90.0
+    load_timeout_sec: float = 300.0
+    retry_after_sec: float = 30.0
+    max_tokens: int = 120
+    max_side: int = 960
+
+
+@dataclass
 class AppConfig:
     video: VideoEngineConfig = field(default_factory=VideoEngineConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
@@ -618,6 +640,7 @@ class AppConfig:
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     lowlight: LowLightConfig = field(default_factory=LowLightConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
+    scene: SceneConfig = field(default_factory=SceneConfig)
 
 
 def get_config() -> AppConfig:

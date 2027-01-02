@@ -53,6 +53,7 @@ from backend.api import device_auth, search_routes
 from backend.api.feedback_routes import router as feedback_router
 from backend.api.satellite_routes import router as satellite_router
 from backend.api.talkdown_routes import talkdown
+from backend.api.scene_routes import router as scene_router, scene_ai
 from backend.api.schemas import (
     AnprModuleRequest, BehaviorModuleRequest, CombinedJobRequest, EvidenceItemOut,
     JobStatusOut, LowlightModuleRequest, PersonIdModuleRequest, PlateSearchRequest,
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI):
     warm_up_models()
     warm_up_sensors()
     talkdown.start()
+    scene_ai.start()
     search_routes.start()
     # The AI analyst only reads events and proposes actions, so it starts
     # after the cameras and stops before them; detection never waits on it.
@@ -112,6 +114,7 @@ async def lifespan(app: FastAPI):
     if agent_service is not None:
         set_agent_service(None)
         agent_service.stop()
+    scene_ai.stop()
     talkdown.stop()
     search_routes.stop()
     camera_manager.stop_monitor()
@@ -140,6 +143,7 @@ app.include_router(handover_router)
 app.include_router(agent_router)
 app.include_router(sensor_router)
 app.include_router(talkdown_router)
+app.include_router(scene_router)
 app.include_router(siren_router)
 app.include_router(search_routes.router)
 app.include_router(feedback_router)

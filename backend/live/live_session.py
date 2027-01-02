@@ -550,6 +550,11 @@ class LiveSession:
         self._notify_event(enriched)
         return enriched
 
+    def show_note(self, note: dict) -> None:
+        """Put an already logged, silent note in front of whoever is watching."""
+        self._recent_events.append(note)
+        self._notify_event(note)
+
     # --- health -------------------------------------------------------------
 
     def _awaiting_sender(self, exc: Exception) -> bool:

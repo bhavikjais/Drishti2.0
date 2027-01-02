@@ -22,7 +22,7 @@ from collections import deque
 
 from backend.api.ownership import current_owner, visible
 from backend.config import EVENT_DB_PATH
-from backend.core.events import ALARM_SEVERITIES, SILENT_TYPES, describe_event, severity_for
+from backend.core.events import ALARM_SEVERITIES, INFO, SILENT_TYPES, describe_event, severity_for
 from backend.core.video import DEFAULT_MAX_ANALYSIS_WIDTH
 from backend.live.store import EventStore
 # LiveSession and its configuration moved to their own modules; re-exported
@@ -167,6 +167,21 @@ class CameraManager:
         self.store.record(enriched)
         self._fanout(enriched)
         return enriched
+
+    def record_note(self, event: dict, camera_id: str, camera_name: str, reason: str) -> dict:
+        """Log and show something said about a camera after the fact. Always
+        INFO and silent: it skips the alarm rules entirely, so a note cannot
+        raise an alarm or use up the siren's cooldown."""
+        note = {
+            "track_id": None, "frame_index": None, "timestamp_sec": 0.0, **event,
+            "event_id": uuid.uuid4().hex[:12], "seq": None, "camera_id": camera_id, "camera_name": camera_name,
+            "severity": INFO, "reason": reason, "alarm": False, "wall_time": time.time(),
+        }
+        self.store.record(note)
+        session = self.get(camera_id)
+        if session is not None:
+            session.show_note(note)
+        return note
 
     def add_track_observer(self, observer) -> None:
         self._track_observers.append(observer)

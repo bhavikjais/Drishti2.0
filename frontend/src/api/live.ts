@@ -58,6 +58,8 @@ export interface LiveEvent {
   severity: EventSeverity;
   reason: string;
   alarm: boolean;
+  /** Folder of the snapshot and clip saved with an alarm. */
+  evidence_bundle?: string;
   wall_time: number;
   data?: Record<string, unknown>;
   plate?: string;
@@ -93,11 +95,33 @@ export interface EvidenceBundle {
 }
 
 /** Evidence assets are served as files, used directly as <img>/<video> src. */
-export function evidenceAssetUrl(bundle: EvidenceBundle, asset: "snapshot.jpg" | "clip.mp4"): string {
+export function evidenceAssetUrl(bundle: Pick<EvidenceBundle, "camera_id" | "bundle_id">, asset: "snapshot.jpg" | "clip.mp4"): string {
   return `/api/live/evidence/${bundle.camera_id}/${bundle.bundle_id}/${asset}`;
 }
 
+/** The on-device scene model (NVIDIA Cosmos Reason 2). */
+export interface SceneStatus {
+  enabled: boolean;
+  available: boolean;
+  state: "missing" | "off" | "loading" | "ready" | "busy" | "restarting";
+  message: string | null;
+  label: string;
+}
+
+export interface SceneAnswer {
+  event_id: string;
+  question: string;
+  text: string;
+  label: string;
+  seconds: number;
+}
+
 export const liveApi = {
+  sceneStatus: () => api.get<SceneStatus>("/api/live/scene"),
+  setSceneEnabled: (enabled: boolean) => api.put<SceneStatus>("/api/live/scene", { enabled }),
+  freezeFrame: (id: string) => api.post<{ frame_id: string }>(`/api/live/cameras/${id}/scene/frame`),
+  askScene: (id: string, question: string, picture: { frame_id: string } | { bundle_id: string }) =>
+    api.post<SceneAnswer>(`/api/live/cameras/${id}/scene/ask`, { question, ...picture }),
   listEvidence: (limit = 50) => api.get<EvidenceBundle[]>(`/api/live/evidence?limit=${limit}`),
   listCameras: () => api.get<LiveCamera[]>("/api/live/cameras"),
   getCamera: (id: string) => api.get<LiveCamera>(`/api/live/cameras/${id}`),

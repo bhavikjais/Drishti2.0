@@ -17,7 +17,7 @@ const REFRESH_MS = 5000;
  * footage of itself - and those are labelled "no footage" instead, because a
  * bundle stuck on "pending" forever reads as a system that lost the recording.
  */
-export function EvidencePanel() {
+export function EvidencePanel({ onAsk }: { onAsk?: (bundle: EvidenceBundle) => void }) {
   const [bundles, setBundles] = useState<EvidenceBundle[]>([]);
   const [open, setOpen] = useState<EvidenceBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +162,17 @@ export function EvidencePanel() {
                 </div>
               )}
               <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                {onAsk && open.has_snapshot && (
+                  <button
+                    onClick={() => {
+                      setOpen(null);
+                      onAsk(open);
+                    }}
+                    className="rounded border border-border-2 px-2.5 py-1.5 text-text-secondary hover:bg-bg-3 hover:text-text-primary"
+                  >
+                    Ask about this scene
+                  </button>
+                )}
                 <a
                   href={evidenceAssetUrl(open, "snapshot.jpg")}
                   target="_blank"
